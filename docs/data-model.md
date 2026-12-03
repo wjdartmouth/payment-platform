@@ -1,6 +1,6 @@
 # Domain model and relational data model
 
-This is the Week 2 logical model for the first implementation. Names and constraints may be refined during migration design. Nothing in this document represents an implemented schema.
+This records the logical model and initial PostgreSQL schema. The V1 Flyway migration implements the tables, keys, checks, indexes, and synthetic accounts described here; aggregate ledger invariants are enforced by the transfer transaction.
 
 ## Domain objects
 
@@ -9,8 +9,8 @@ This is the Week 2 logical model for the first implementation. Names and constra
 A synthetic ledger account with one currency. The first version seeds accounts locally rather than exposing account creation.
 
 - `id`: UUID
-- `currency`: uppercase currency code
-- `balance_minor`: signed 64-bit integer projection of posted entries
+- `currency`: three-letter uppercase currency code
+- `balance_minor`: non-negative signed 64-bit integer projection of posted entries
 
 ### Transfer
 
@@ -46,7 +46,7 @@ A record that binds one source-account-scoped key to a normalized request and th
 - `transfer_id`: reference to the original successful transfer
 - `created_at`
 
-Unique constraint: `(source_account_id, key)`. A retry with the same hash returns the original transfer. A different hash returns a conflict. Records are inserted in the transfer transaction, so rolled-back or rejected requests do not reserve the key.
+Primary key: `(source_account_id, idempotency_key)`. A retry with the same hash returns the original transfer. A different hash returns a conflict. Records are inserted in the transfer transaction, so rolled-back or rejected requests do not reserve the key.
 
 ### Outbox event
 
@@ -55,7 +55,7 @@ An event staged for asynchronous publication in the same transaction as the tran
 - `id`: UUID event ID
 - `aggregate_id`: transfer ID
 - `event_type`: initially `TransferPosted`
-- `payload`: versioned JSON
+- `payload`: JSON with `schemaVersion: 1`
 - `created_at`, `published_at`: UTC timestamps
 - `attempt_count`: non-negative integer
 
@@ -77,7 +77,7 @@ The transfer-to-ledger relationship is exactly two postings for every committed 
 
 ## Relational constraints
 
-The migration design should include:
+The V1 migration includes:
 
 - Primary keys on all entities.
 - Foreign keys from transfers and ledger entries to accounts, idempotency records to transfers, and outbox events to transfers.
