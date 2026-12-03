@@ -2,7 +2,7 @@
 
 A portfolio project for exploring reliable backend design in a payment-ledger domain. The project is intended to demonstrate systems thinking relevant to high-throughput financial services: transaction correctness, concurrency, idempotency, durable event delivery, observability, and measured performance.
 
-> **Status:** Week 1 — project definition and architecture documentation. The application is not implemented yet.
+> **Status:** Week 2 — project definition, architecture, domain model, and API contract documented. The application is not implemented yet.
 >
 > **Educational demo only.** This project does not connect to banks, payment networks, or real funds. Do not use it to process real transactions or store real payment data.
 
@@ -80,9 +80,9 @@ The initial release will expose an OpenAPI page and synthetic seed data. Until t
 
 ## Development roadmap
 
-1. Project definition and invariants — **in progress**
-2. Domain model and API contract
-3. Service and database scaffold
+1. Project definition and invariants — **complete**
+2. Domain model and API contract — **complete**
+3. Service and database scaffold — **next**
 4. Atomic transfers, idempotency, and concurrency safety
 5. Outbox publication and an idempotent consumer
 6. Observability, failure recovery, and performance evidence
