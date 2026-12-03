@@ -1,6 +1,6 @@
 # Transfer API contract
 
-This contract describes the first local portfolio API. It is a design target; the endpoints are not implemented yet.
+This contract describes the local portfolio API. Account lookup, transfer creation, and transfer retrieval are implemented. Ledger-history pagination remains planned.
 
 ## Conventions
 
@@ -8,7 +8,7 @@ This contract describes the first local portfolio API. It is a design target; th
 - Content type: `application/json`
 - IDs: UUID strings
 - Timestamps: RFC 3339 UTC
-- Amounts: positive integer minor units in a named currency; never floating point
+- Amounts: positive integer minor units in a three-uppercase-letter currency code; never floating point
 - No authentication in the local synthetic-data demo; this is not suitable for real users or payment data
 - Error bodies use a stable `code`, human-readable `message`, and optional `details`
 
@@ -75,13 +75,13 @@ Returns a synthetic account summary:
 }
 ```
 
-The balance is a transactional projection maintained together with ledger postings. Ledger entries remain the audit source and must reconcile to the projection.
+The seeded source account starts at 100000 minor units. The balance is updated in the transfer transaction alongside ledger postings. Ledger entries remain the audit source and must reconcile to the projection.
 
 ## Read account ledger history
 
 `GET /v1/accounts/{accountId}/ledger-entries?limit=50&cursor={opaqueCursor}`
 
-Returns newest-first entries and an optional next cursor. The first release caps `limit` at 100. Each entry includes its ID, transfer ID, signed amount in minor units, currency, and creation time. A debit is negative; a credit is positive.
+Returns newest-first entries and an optional next cursor. This endpoint is planned but not implemented yet. The intended first release caps `limit` at 100. Each entry will include its ID, transfer ID, signed amount in minor units, currency, and creation time. A debit is negative; a credit is positive.
 
 ## Validation and error responses
 
@@ -91,7 +91,7 @@ Returns newest-first entries and an optional next cursor. The first release caps
 | `404` | `ACCOUNT_NOT_FOUND` / `TRANSFER_NOT_FOUND` | Requested resource is absent |
 | `409` | `IDEMPOTENCY_KEY_REUSED` | A committed key was reused with a different normalized request |
 | `422` | `INSUFFICIENT_FUNDS` | Source account cannot cover the transfer |
-| `422` | `TRANSFER_NOT_ALLOWED` | Same source and destination, currency mismatch, or unsupported currency |
+| `422` | `TRANSFER_NOT_ALLOWED` | Same source and destination or currency mismatch |
 | `500` | `INTERNAL_ERROR` | Unexpected failure; response contains no stack trace or database details |
 
 Example:
@@ -111,4 +111,4 @@ The API is synchronous for the first release: `201 Created` means the transfer i
 
 ## Deliberate omissions
 
-The first release has no account creation endpoint, authentication, external payment integration, currency conversion, fees, refunds, or asynchronous transfer state. Accounts are seeded with synthetic data. These omissions keep the initial contract focused on ledger correctness.
+There is no account creation endpoint, authentication, external payment integration, currency conversion, fees, refunds, or asynchronous transfer state. Accounts are seeded with synthetic data. Currency syntax is validated, but the demo does not yet check codes against an authoritative ISO 4217 list.
