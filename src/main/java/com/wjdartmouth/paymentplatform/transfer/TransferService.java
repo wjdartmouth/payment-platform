@@ -131,7 +131,7 @@ public class TransferService {
                 requestHash,
                 transferId);
 
-        String payload = "{\"eventId\":\"" + eventId
+        String payload = "{\"schemaVersion\":1,\"eventId\":\"" + eventId
                 + "\",\"eventType\":\"TransferPosted\",\"transferId\":\"" + transferId
                 + "\",\"sourceAccountId\":\"" + source.id()
                 + "\",\"destinationAccountId\":\"" + destination.id()
