@@ -1,0 +1,15 @@
+# Local configuration
+.env
+!.env.example
+
+# Maven build output
+target/
+
+# IDE files
+.idea/
+.vscode/
+*.iml
+
+# OS files
+.DS_Store
+Thumbs.db
