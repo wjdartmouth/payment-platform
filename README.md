@@ -1,94 +1,95 @@
 # Payment Platform
 
-A portfolio project for exploring reliable backend design in a payment-ledger domain. The project is intended to demonstrate systems thinking relevant to high-throughput financial services: transaction correctness, concurrency, idempotency, durable event delivery, observability, and measured performance.
+A portfolio project for exploring reliable backend design in a payment-ledger domain. It demonstrates transaction correctness, concurrency control, idempotency, durable event staging, and operational design.
 
-> **Status:** Week 3 — Java/Spring Boot service and PostgreSQL development scaffold added. Transfer operations and database schema are not implemented yet.
+> **Status:** Transfer core implemented; runtime verification is pending. The repository now contains a PostgreSQL schema migration, seeded synthetic accounts, account lookup, transfer creation and lookup, and a transactional outbox record.
 >
 > **Educational demo only.** This project does not connect to banks, payment networks, or real funds. Do not use it to process real transactions or store real payment data.
 
 ## Project goal
 
-Build a locally runnable payment ledger API where synthetic users can create accounts, make transfers, and inspect transaction history. Every transfer must preserve the ledger’s accounting invariants, including when requests are retried or competing requests run concurrently.
+Build a locally runnable payment ledger API where synthetic users can inspect accounts, make transfers, and inspect transfer history. Every successful transfer must preserve the ledger’s accounting invariants, including when requests are retried or competing requests run concurrently.
 
-The project will use Java with Spring Boot and PostgreSQL. Docker Compose will provide a repeatable local environment. A transactional outbox and one asynchronous consumer will demonstrate reliable event publication. A message broker is a later option, after the core transfer path is correct.
+The service uses Java 25, Spring Boot 4.2, PostgreSQL, JDBC, and Flyway migrations. Docker Compose provides the local environment.
 
-## Scope
+## Implemented
 
-- Create synthetic accounts and query account balances and ledger history.
-- Transfer a positive amount between two accounts in the same currency.
-- Record each transfer as balanced debit and credit ledger entries.
-- Make transfer requests idempotent using a caller-provided idempotency key.
-- Prevent overspending and preserve correctness under concurrent transfers.
-- Publish committed transfer events through a transactional outbox.
-- Add operational documentation, observability, and reproducible performance measurements.
-
-## Non-goals
-
-- Real payment processing, card or bank integrations, or movement of real money.
-- Authentication for real users, customer identity verification, or regulatory compliance.
-- Foreign exchange, fees, refunds, chargebacks, or payment settlement.
-- Production deployment or claims of production readiness.
-- Building a large microservice fleet before the correctness of the ledger is established.
+- PostgreSQL tables for accounts, transfers, ledger entries, idempotency records, and outbox events.
+- Two pre-seeded synthetic USD accounts for the local demo.
+- `GET /v1/accounts/{accountId}` for current account balance.
+- `POST /v1/transfers` with same-currency validation, a sufficient-funds check, ordered account row locks, and one database transaction for postings.
+- `GET /v1/transfers/{transferId}` for transfer retrieval.
+- Source-account-scoped idempotency keys with original-result replay and mismatch rejection.
+- A `TransferPosted` outbox event committed with each transfer. A publisher and consumer are future work.
+- Actuator health and readiness endpoints; readiness includes the database check.
 
 ## Core invariants
 
-1. Every posted transfer has one debit and one credit entry for the same amount and currency.
-2. The debit and credit entries for a transfer sum to zero.
-3. A transfer’s source and destination accounts are distinct and use the same currency.
-4. No successful transfer leaves an account with a negative available balance.
-5. A transfer and its ledger entries commit atomically, or none of them do.
-6. Repeating the same idempotency key and request returns the original result without posting again.
-7. Reusing an idempotency key with a different request is rejected.
-8. Posted ledger entries are append-only; corrections use explicit compensating entries.
+1. Every posted transfer writes one debit and one credit for the same amount and currency.
+2. Debit and credit entries sum to zero.
+3. Source and destination accounts are distinct and have matching currencies.
+4. Successful transfers cannot overdraw the source account.
+5. The transfer, balance projection updates, ledger postings, idempotency result, and outbox event commit together or roll back together.
+6. A successful request retried with the same key and body returns the original transfer without posting again.
+7. Reusing a committed key with different request content is rejected.
+8. Ledger entries are append-only; corrections require compensating entries.
 
-Amounts will be represented in integer minor units (for example, cents or yen) rather than floating-point numbers. The initial model supports one currency per transfer and does not perform currency conversion.
-
-## Architecture sketch
-
-```mermaid
-flowchart LR
-  Client["API client"] --> Api["Spring Boot API"]
-  Api --> Db[("PostgreSQL")]
-  Db --> Ledger["Ledger and transfer records"]
-  Db --> Outbox["Transactional outbox"]
-  Outbox --> Worker["Outbox publisher"]
-  Worker --> Consumer["Transfer event consumer"]
-```
-
-The API writes the transfer, both ledger entries, and an outbox event in one database transaction. A background publisher delivers committed outbox events to a consumer. The publisher may deliver an event more than once, so consumers must be idempotent.
-
-See [Architecture and decisions](docs/architecture.md) for design boundaries and consistency notes.
+Amounts use integer minor units rather than floating-point values. Currency codes are currently constrained to three uppercase letters; the demo seeds and uses USD only. No currency conversion is performed.
 
 ## Run locally
 
-The scaffold and local PostgreSQL environment are ready. Start them with:
+The intended quick start is:
 
 ```bash
 docker compose up --build
 ```
 
-The service exposes Actuator health endpoints at `http://localhost:8080/actuator/health` and `http://localhost:8080/actuator/health/readiness`. Readiness checks PostgreSQL connectivity. There are no transfer endpoints or database migrations yet. Compose uses disposable local-only credentials by default; do not use real secrets or data.
+On startup, Flyway applies the schema migration and seeds two synthetic accounts. Compose uses disposable local-only credentials by default. Do not put real secrets or payment data in this project.
 
-## Planned stack
+Check service health:
 
-- Java 25 and Spring Boot 4.2
-- PostgreSQL with versioned schema migrations
-- Docker Compose for local development
-- Transactional outbox; broker-backed delivery is a stretch goal
-- Structured logs, health/readiness endpoints, and basic service metrics
-- AI-assisted development documented with human review and verification
+```bash
+curl http://localhost:8080/actuator/health/readiness
+```
 
-## Development roadmap
+Read the seeded source account:
+
+```bash
+curl http://localhost:8080/v1/accounts/8b8e8e7e-6bb1-4a3e-8ac4-96a220000001
+```
+
+Create a demo transfer (USD 25.00 in minor units):
+
+```bash
+curl -i http://localhost:8080/v1/transfers \
+  -H 'Content-Type: application/json' \
+  -H 'Idempotency-Key: demo-transfer-0001' \
+  -d '{
+    "sourceAccountId": "8b8e8e7e-6bb1-4a3e-8ac4-96a220000001",
+    "destinationAccountId": "8b8e8e7e-6bb1-4a3e-8ac4-96a220000002",
+    "amountMinor": 2500,
+    "currency": "USD"
+  }'
+```
+
+Repeat the same request with the same key to receive the stored transfer result. Build and runtime behavior have not yet been verified in this milestone.
+
+## Architecture
+
+The API locks both account rows in database UUID order to reduce transfer deadlocks. It updates account balance projections and writes both ledger postings, the transfer, the idempotency record, and the outbox event in a single transaction.
+
+See [architecture](docs/architecture.md), [API contract](docs/api-contract.md), and [data model](docs/data-model.md).
+
+## Roadmap
 
 1. Project definition and invariants — **complete**
 2. Domain model and API contract — **complete**
 3. Service and database scaffold — **complete**
-4. Atomic transfers, idempotency, and concurrency safety — **next**
-4. Atomic transfers, idempotency, and concurrency safety
-5. Outbox publication and an idempotent consumer
+4. Atomic transfers, idempotency, and concurrency safety — **implemented; runtime verification pending**
+5. Outbox publication and an idempotent consumer — **next**
 6. Observability, failure recovery, and performance evidence
 7. Documentation and portfolio release
 
 ## License
 
-License to be selected before the first code release.
+License to be selected before the first public code release.
