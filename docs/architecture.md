@@ -1,6 +1,6 @@
 # Architecture and initial design decisions
 
-This document records the system boundary and current design for the portfolio payment platform. The API, PostgreSQL schema, account lookup, transfer transaction, and outbox write are implemented in source; publisher and consumer components remain future work.
+This document records the system boundary and current design for the portfolio payment platform. The API, PostgreSQL schema, transfer transaction, outbox publisher, local consumer projection, and reconciliation endpoint are implemented in source; runtime verification remains outstanding.
 
 ## System boundary
 
@@ -18,7 +18,7 @@ The system does not connect to external payment rails, banks, cards, or real cus
 | Event consumer | Demonstrate safe handling of duplicate transfer events |
 | Docker Compose | Start the API and database for local development |
 
-The transfer path writes an outbox event, but no publisher or consumer runs yet. Add those components after the transfer path's runtime behavior is verified.
+The transfer path writes an outbox event. A scheduled worker claims due events in small batches using `FOR UPDATE SKIP LOCKED` and a short lease. It publishes a Spring application event and marks the outbox row published in one database transaction. The synchronous consumer writes a `TransferPosted` projection in that transaction. A crash rolls the acknowledgement and projection back together; retry delivery is safe because the projection is keyed by event ID. This local adapter demonstrates the transaction boundary without claiming broker durability.
 
 ## Transfer transaction
 
@@ -57,7 +57,7 @@ The API uses a 1–128 printable ASCII key scoped to the source account; success
 
 The transfer event is written to the outbox inside the same transaction as the transfer. The publisher can retry delivery after a crash, so delivery is at least once. Consumers use a stable event identifier to make processing idempotent.
 
-The first implementation can use a database-backed publisher and a local consumer. A broker such as Kafka is an optional extension after failure and duplicate-delivery behavior is demonstrated.
+The implementation uses a database-backed publisher and a local consumer. Failed deliveries use exponential backoff capped at one hour. Events that exceed the configured attempt limit are marked dead-lettered for operator inspection. A broker such as Kafka remains an optional extension after failure and duplicate-delivery behavior is demonstrated.
 
 ## Initial failure cases to demonstrate
 
@@ -71,7 +71,7 @@ The first implementation can use a database-backed publisher and a local consume
 
 ## Local developer experience
 
-The target local setup is `docker compose up --build`. Flyway should create the schema and synthetic seed accounts on startup. The service exposes account and transfer endpoints plus health/readiness endpoints; an OpenAPI page has not been added. No real secrets or payment data belong in the repository.
+The target local setup is `docker compose up --build`. Flyway creates the schema and synthetic seed accounts on startup. The service exposes account and transfer endpoints, a ledger reconciliation report, health/readiness, and Prometheus metrics; an OpenAPI page has not been added. No real secrets or payment data belong in the repository.
 
 ## Decisions to revisit
 

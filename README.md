@@ -2,7 +2,7 @@
 
 A portfolio project for exploring reliable backend design in a payment-ledger domain. It demonstrates transaction correctness, concurrency control, idempotency, durable event staging, and operational design.
 
-> **Status:** Transfer core implemented; runtime verification is pending. The repository now contains a PostgreSQL schema migration, seeded synthetic accounts, account lookup, transfer creation and lookup, and a transactional outbox record.
+> **Status:** Month-two implementation is in place: transfer posting, a retrying transactional outbox publisher, an idempotent event projection, reconciliation, and Prometheus metrics. Runtime verification remains pending because the current development environment lacks Java 25, Maven, and Docker.
 >
 > **Educational demo only.** This project does not connect to banks, payment networks, or real funds. Do not use it to process real transactions or store real payment data.
 
@@ -20,7 +20,11 @@ The service uses Java 25, Spring Boot 4.2, PostgreSQL, JDBC, and Flyway migratio
 - `POST /v1/transfers` with same-currency validation, a sufficient-funds check, ordered account row locks, and one database transaction for postings.
 - `GET /v1/transfers/{transferId}` for transfer retrieval.
 - Source-account-scoped idempotency keys with original-result replay and mismatch rejection.
-- A `TransferPosted` outbox event committed with each transfer. A publisher and consumer are future work.
+- A versioned `TransferPosted` outbox event committed with each transfer.
+- Scheduled outbox polling with row-level leases, `SKIP LOCKED` batching, exponential retry delay, and a dead-letter state after the configured retry limit.
+- Idempotent `TransferPosted` projection written in the same transaction as outbox acknowledgement.
+- `GET /v1/operations/reconciliation` compares account balance projections with the opening balance plus ledger postings and checks transfer posting invariants.
+- Prometheus metrics at `/actuator/prometheus`, including Spring HTTP and JVM metrics, outbox delivery counters, and reconciliation results.
 - Actuator health and readiness endpoints; readiness includes the database check.
 
 ## Core invariants
@@ -46,10 +50,11 @@ docker compose up --build
 
 On startup, Flyway applies the schema migration and seeds two synthetic accounts. Compose uses disposable local-only credentials by default. Do not put real secrets or payment data in this project.
 
-Check service health:
+Check service health and metrics:
 
 ```bash
 curl http://localhost:8080/actuator/health/readiness
+curl http://localhost:8080/actuator/prometheus
 ```
 
 Read the seeded source account:
@@ -80,15 +85,23 @@ The API locks both account rows in database UUID order to reduce transfer deadlo
 
 See [architecture](docs/architecture.md), [API contract](docs/api-contract.md), and [data model](docs/data-model.md).
 
+Run ledger reconciliation:
+
+```bash
+curl http://localhost:8080/v1/operations/reconciliation
+```
+
+See [the operations runbook](docs/operations-runbook.md) for outbox recovery, metric names, and local backup guidance.
+
 ## Roadmap
 
 1. Project definition and invariants — **complete**
 2. Domain model and API contract — **complete**
 3. Service and database scaffold — **complete**
 4. Atomic transfers, idempotency, and concurrency safety — **implemented; runtime verification pending**
-5. Outbox publication and an idempotent consumer — **next**
-6. Observability, failure recovery, and performance evidence
-7. Documentation and portfolio release
+5. Outbox publication, retry, and idempotent consumer — **implemented; runtime verification pending**
+6. Reconciliation, operational metrics, and recovery guidance — **implemented; runtime verification pending**
+7. Documentation and portfolio release — **month-two release candidate; local verification and license selection remain**
 
 ## License
 

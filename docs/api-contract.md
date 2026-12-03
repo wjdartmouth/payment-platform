@@ -1,6 +1,6 @@
 # Transfer API contract
 
-This contract describes the local portfolio API. Account lookup, transfer creation, and transfer retrieval are implemented. Ledger-history pagination remains planned.
+This contract describes the local portfolio API. Account lookup, transfer creation and retrieval, and ledger reconciliation are implemented. Ledger-history pagination remains planned.
 
 ## Conventions
 
@@ -76,6 +76,27 @@ Returns a synthetic account summary:
 ```
 
 The seeded source account starts at 100000 minor units. The balance is updated in the transfer transaction alongside ledger postings. Ledger entries remain the audit source and must reconcile to the projection.
+
+## Reconcile ledger projections
+
+`GET /v1/operations/reconciliation`
+
+Returns a read-only report. A balanced result means every current account balance equals its stored opening balance plus its ledger postings, and every posted transfer has one matching debit and credit that sum to zero.
+
+```json
+{
+  "balanced": true,
+  "accountCount": 2,
+  "accountBalanceMismatches": 0,
+  "transferCount": 0,
+  "transferInvariantViolations": 0,
+  "checkedAt": "2027-01-05T10:15:30Z"
+}
+```
+
+The report is an educational diagnostic, not an accounting certification. It currently scans all accounts and transfers, so it is intended for the small local demo dataset.
+
+Prometheus metrics are exposed at `/actuator/prometheus`. Actuator details and this API are not authenticated; keep the demo bound to a trusted local environment.
 
 ## Read account ledger history
 
