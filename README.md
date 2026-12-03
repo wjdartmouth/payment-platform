@@ -2,7 +2,7 @@
 
 A portfolio project for exploring reliable backend design in a payment-ledger domain. The project is intended to demonstrate systems thinking relevant to high-throughput financial services: transaction correctness, concurrency, idempotency, durable event delivery, observability, and measured performance.
 
-> **Status:** Week 2 — project definition, architecture, domain model, and API contract documented. The application is not implemented yet.
+> **Status:** Week 3 — Java/Spring Boot service and PostgreSQL development scaffold added. Transfer operations and database schema are not implemented yet.
 >
 > **Educational demo only.** This project does not connect to banks, payment networks, or real funds. Do not use it to process real transactions or store real payment data.
 
@@ -61,17 +61,17 @@ See [Architecture and decisions](docs/architecture.md) for design boundaries and
 
 ## Run locally
 
-The application scaffold and Compose environment are planned for a later milestone. Once implemented, the intended quick start will be:
+The scaffold and local PostgreSQL environment are ready. Start them with:
 
 ```bash
 docker compose up --build
 ```
 
-The initial release will expose an OpenAPI page and synthetic seed data. Until the scaffold lands, there is no runnable service yet.
+The service exposes Actuator health endpoints at `http://localhost:8080/actuator/health` and `http://localhost:8080/actuator/health/readiness`. Readiness checks PostgreSQL connectivity. There are no transfer endpoints or database migrations yet. Compose uses disposable local-only credentials by default; do not use real secrets or data.
 
 ## Planned stack
 
-- Java and Spring Boot
+- Java 25 and Spring Boot 4.2
 - PostgreSQL with versioned schema migrations
 - Docker Compose for local development
 - Transactional outbox; broker-backed delivery is a stretch goal
@@ -82,7 +82,8 @@ The initial release will expose an OpenAPI page and synthetic seed data. Until t
 
 1. Project definition and invariants — **complete**
 2. Domain model and API contract — **complete**
-3. Service and database scaffold — **next**
+3. Service and database scaffold — **complete**
+4. Atomic transfers, idempotency, and concurrency safety — **next**
 4. Atomic transfers, idempotency, and concurrency safety
 5. Outbox publication and an idempotent consumer
 6. Observability, failure recovery, and performance evidence
