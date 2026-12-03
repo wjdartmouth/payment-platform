@@ -1,6 +1,6 @@
 # Architecture and initial design decisions
 
-This document records the initial system boundary for the portfolio payment platform. It is a design proposal for the first implementation, not a claim that the components already exist.
+This document records the system boundary and current design for the portfolio payment platform. The API, PostgreSQL schema, account lookup, transfer transaction, and outbox write are implemented in source; publisher and consumer components remain future work.
 
 ## System boundary
 
@@ -18,7 +18,7 @@ The system does not connect to external payment rails, banks, cards, or real cus
 | Event consumer | Demonstrate safe handling of duplicate transfer events |
 | Docker Compose | Start the API and database for local development |
 
-Start with the API and PostgreSQL. Add the publisher and consumer only after the database-backed transfer path preserves its invariants.
+The transfer path writes an outbox event, but no publisher or consumer runs yet. Add those components after the transfer path's runtime behavior is verified.
 
 ## Transfer transaction
 
@@ -26,13 +26,13 @@ A successful transfer should follow one database transaction:
 
 1. Validate amount, currency, account identifiers, and idempotency key.
 2. Claim or find the idempotency record.
-3. Lock the affected accounts in a deterministic order, or use another explicitly documented concurrency strategy.
+3. Lock both account rows using PostgreSQL UUID order, so competing transfers acquire the same accounts in a consistent order.
 4. Verify that the source has sufficient available funds.
 5. Insert the transfer and its debit and credit ledger entries.
 6. Insert the corresponding outbox event.
 7. Commit and return the stored result.
 
-If any step fails, roll back the complete transaction. Deterministic account lock ordering reduces deadlock risk when concurrent transfers touch the same pair of accounts. The implementation will document and test the selected isolation and locking behavior in the relevant milestone.
+If any step fails, roll back the complete transaction. Deterministic account lock ordering reduces deadlock risk when concurrent transfers touch the same pair of accounts. The implementation uses the database's default READ COMMITTED isolation level and row locks. Automated concurrency coverage is still needed.
 
 ## Data and accounting rules
 
@@ -41,7 +41,7 @@ If any step fails, roll back the complete transaction. Deterministic account loc
 - Posting amounts are signed from the ledger’s perspective and sum to zero per transfer.
 - Ledger postings are immutable after insertion.
 - Corrections are modeled as new compensating transfers rather than edits to prior postings.
-- The account balance may be materialized for efficient reads, but ledger postings remain the audit source. If materialized, update it atomically with postings and verify it against ledger totals.
+- The account balance is materialized for efficient reads. Transfer posting updates it atomically with ledger entries. Ledger postings remain the audit source and must reconcile to the projection.
 
 ## Idempotency behavior
 
@@ -51,7 +51,7 @@ If any step fails, roll back the complete transaction. Deterministic account loc
 - A retry with the same key but different request content returns a conflict.
 - Concurrent requests with the same key must not both post a transfer.
 
-The API contract milestone will settle key format, retention policy, and response behavior before implementation.
+The API uses a 1–128 printable ASCII key scoped to the source account; successful requests are replayed and body mismatches conflict. Key retention policy remains to be defined.
 
 ## Event delivery
 
@@ -71,7 +71,7 @@ The first implementation can use a database-backed publisher and a local consume
 
 ## Local developer experience
 
-The target local setup is `docker compose up --build`. It will start the API and PostgreSQL with synthetic seed data, then expose the API documentation page and health/readiness endpoints. No real secrets or payment data belong in the repository.
+The target local setup is `docker compose up --build`. Flyway should create the schema and synthetic seed accounts on startup. The service exposes account and transfer endpoints plus health/readiness endpoints; an OpenAPI page has not been added. No real secrets or payment data belong in the repository.
 
 ## Decisions to revisit
 
