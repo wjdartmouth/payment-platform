@@ -83,7 +83,7 @@ Repeat the same request with the same key to receive the stored transfer result.
 
 The API locks both account rows in database UUID order to reduce transfer deadlocks. It updates account balance projections and writes both ledger postings, the transfer, the idempotency record, and the outbox event in a single transaction.
 
-See [architecture](docs/architecture.md), [API contract](docs/api-contract.md), and [data model](docs/data-model.md).
+See [architecture](docs/architecture.md), [API contract](docs/api-contract.md), and [data model](docs/data-model.md). See the [January showcase roadmap](docs/showcase-roadmap-jan-2027.md).
 
 Run ledger reconciliation:
 
