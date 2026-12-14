@@ -1,11 +1,12 @@
 package com.wjdartmouth.paymentplatform.outbox;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import java.util.UUID;
 import org.springframework.context.event.EventListener;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 
 @Component
 public class TransferPostedProjection {
@@ -24,8 +25,8 @@ public class TransferPostedProjection {
         }
         try {
             JsonNode payload = objectMapper.readTree(event.payload());
-            if (!event.id().toString().equals(payload.path("eventId").asText())
-                    || !event.aggregateId().toString().equals(payload.path("transferId").asText())
+            if (!event.id().toString().equals(payload.path("eventId").asString())
+                    || !event.aggregateId().toString().equals(payload.path("transferId").asString())
                     || payload.path("schemaVersion").asInt(-1) != 1) {
                 throw new IllegalArgumentException("Outbox payload identity or schema version is invalid");
             }
@@ -36,9 +37,9 @@ public class TransferPostedProjection {
                     ON CONFLICT (event_id) DO NOTHING
                     """,
                     event.id(),
-                    UUID.fromString(payload.path("transferId").asText()),
+                    UUID.fromString(payload.path("transferId").asString()),
                     event.payload());
-        } catch (java.io.IOException | IllegalArgumentException exception) {
+        } catch (JacksonException | IllegalArgumentException exception) {
             throw new IllegalStateException("TransferPosted payload could not be consumed", exception);
         }
     }

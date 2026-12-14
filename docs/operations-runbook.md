@@ -4,7 +4,7 @@ This runbook is for the synthetic local demo only. The service has no authentica
 
 ## Start and inspect
 
-Start the API and PostgreSQL with `docker compose up --build`. Readiness is available at `http://localhost:8080/actuator/health/readiness`; Prometheus metrics are at `http://localhost:8080/actuator/prometheus`. Run `curl http://localhost:8080/v1/operations/reconciliation` to compare account balances with ledger postings and inspect per-transfer debit/credit invariants.
+Start the API and PostgreSQL with `docker compose up --build`. On a clean database volume, Flyway applies V1 and V2 before the API reports ready. Readiness is available at `http://localhost:8080/actuator/health/readiness` and includes the application readiness state and the database check; a successful response is HTTP 200 with status `UP`. Prometheus metrics are at `http://localhost:8080/actuator/prometheus`. Run `curl http://localhost:8080/v1/operations/reconciliation` to compare account balances with ledger postings and inspect per-transfer debit/credit invariants.
 
 ## Outbox behavior
 

@@ -2,7 +2,7 @@
 
 A portfolio project for exploring reliable backend design in a payment-ledger domain. It demonstrates transaction correctness, concurrency control, idempotency, durable event staging, and operational design.
 
-> **Status:** Month-two implementation is in place: transfer posting, a retrying transactional outbox publisher, an idempotent event projection, reconciliation, and Prometheus metrics. Runtime verification remains pending because the current development environment lacks Java 25, Maven, and Docker.
+> **Status:** Month-two implementation is in place: transfer posting, a retrying transactional outbox publisher, an idempotent event projection, reconciliation, and Prometheus metrics. Local startup is verified: `docker compose up --build` builds on Java 25, Flyway applies V1 and V2, and `GET /actuator/health/readiness` returns HTTP 200 with `{"status":"UP"}`. Transfer, outbox, and reconciliation behavior checks remain for later weeks of the January 2027 showcase roadmap.
 >
 > **Educational demo only.** This project does not connect to banks, payment networks, or real funds. Do not use it to process real transactions or store real payment data.
 
@@ -77,7 +77,7 @@ curl -i http://localhost:8080/v1/transfers \
   }'
 ```
 
-Repeat the same request with the same key to receive the stored transfer result. Build and runtime behavior have not yet been verified in this milestone.
+Repeat the same request with the same key to receive the stored transfer result. Startup and a read of the seeded source account are verified. Transfer posting, same-key replay, outbox delivery, and reconciliation remain later acceptance checks.
 
 ## Architecture
 
@@ -101,7 +101,7 @@ See [the operations runbook](docs/operations-runbook.md) for outbox recovery, me
 4. Atomic transfers, idempotency, and concurrency safety — **implemented; runtime verification pending**
 5. Outbox publication, retry, and idempotent consumer — **implemented; runtime verification pending**
 6. Reconciliation, operational metrics, and recovery guidance — **implemented; runtime verification pending**
-7. Documentation and portfolio release — **month-two release candidate; local verification and license selection remain**
+7. Documentation and portfolio release — **month-two release candidate; startup verified; feature checks and license selection remain**
 
 ## License
 
