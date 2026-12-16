@@ -50,6 +50,7 @@ For a disposable environment, remove the stack with `docker compose down -v`; th
 ## Release checklist
 
 - Install Java 25, Maven 3.9+, and Docker Compose v2.
+- Run `mvn test` with Docker available. The suite applies Flyway on disposable PostgreSQL 18.7 and checks transfer posting, same-key replay, key/body mismatch, insufficient funds, currency mismatch, and competing transfers. It does not exercise outbox failure handling or an imbalanced reconciliation.
 - Start a clean database and confirm Flyway applies V1 and V2.
 - Build and start the API, then confirm readiness, one successful transfer, same-key replay, and a balanced reconciliation response.
 - Confirm a posted transfer eventually has one row in `transfer_posted_projection` and a non-null `published_at` in `outbox_events`.

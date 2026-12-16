@@ -1,6 +1,6 @@
 # Architecture and initial design decisions
 
-This document records the system boundary and current design for the portfolio payment platform. The API, PostgreSQL schema, transfer transaction, outbox publisher, local consumer projection, and reconciliation endpoint are implemented in source; runtime verification remains outstanding.
+This document records the system boundary and current design for the portfolio payment platform. The API, PostgreSQL schema, transfer transaction, outbox publisher, local consumer projection, and reconciliation endpoint are implemented in source. Transfer posting and idempotency are checked by `TransferInvariantTests`; outbox delivery and reconciliation checks remain outstanding.
 
 ## System boundary
 
@@ -32,7 +32,7 @@ A successful transfer should follow one database transaction:
 6. Insert the corresponding outbox event.
 7. Commit and return the stored result.
 
-If any step fails, roll back the complete transaction. Deterministic account lock ordering reduces deadlock risk when concurrent transfers touch the same pair of accounts. The implementation uses the database's default READ COMMITTED isolation level and row locks. Automated concurrency coverage is still needed.
+If any step fails, roll back the complete transaction. Deterministic account lock ordering reduces deadlock risk when concurrent transfers touch the same pair of accounts. The implementation uses the database's default READ COMMITTED isolation level and row locks. `TransferInvariantTests` covers posting, replay, insufficient funds, currency mismatch, and competing transfers, including opposite-direction transfers.
 
 ## Data and accounting rules
 

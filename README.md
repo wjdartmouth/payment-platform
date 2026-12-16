@@ -2,7 +2,7 @@
 
 A portfolio project for exploring reliable backend design in a payment-ledger domain. It demonstrates transaction correctness, concurrency control, idempotency, durable event staging, and operational design.
 
-> **Status:** Month-two implementation is in place: transfer posting, a retrying transactional outbox publisher, an idempotent event projection, reconciliation, and Prometheus metrics. Local startup is verified: `docker compose up --build` builds on Java 25, Flyway applies V1 and V2, and `GET /actuator/health/readiness` returns HTTP 200 with `{"status":"UP"}`. Transfer, outbox, and reconciliation behavior checks remain for later weeks of the January 2027 showcase roadmap.
+> **Status:** Month-two implementation is in place: transfer posting, a retrying transactional outbox publisher, an idempotent event projection, reconciliation, and Prometheus metrics. Local startup is verified: `docker compose up --build` builds on Java 25, Flyway applies V1 and V2, and `GET /actuator/health/readiness` returns HTTP 200 with `{"status":"UP"}`. Transfer posting, same-key replay, key/body mismatch, insufficient funds, currency mismatch, and competing transfers are verified by `mvn test` on PostgreSQL 18.7. Outbox delivery and reconciliation behavior checks remain for later weeks of the January 2027 showcase roadmap.
 >
 > **Educational demo only.** This project does not connect to banks, payment networks, or real funds. Do not use it to process real transactions or store real payment data.
 
@@ -20,6 +20,7 @@ The service uses Java 25, Spring Boot 4.2, PostgreSQL, JDBC, and Flyway migratio
 - `POST /v1/transfers` with same-currency validation, a sufficient-funds check, ordered account row locks, and one database transaction for postings.
 - `GET /v1/transfers/{transferId}` for transfer retrieval.
 - Source-account-scoped idempotency keys with original-result replay and mismatch rejection.
+- Automated checks for the transfer accounting and idempotency invariants (`mvn test`).
 - A versioned `TransferPosted` outbox event committed with each transfer.
 - Scheduled outbox polling with row-level leases, `SKIP LOCKED` batching, exponential retry delay, and a dead-letter state after the configured retry limit.
 - Idempotent `TransferPosted` projection written in the same transaction as outbox acknowledgement.
@@ -77,7 +78,26 @@ curl -i http://localhost:8080/v1/transfers \
   }'
 ```
 
-Repeat the same request with the same key to receive the stored transfer result. Startup and a read of the seeded source account are verified. Transfer posting, same-key replay, outbox delivery, and reconciliation remain later acceptance checks.
+Repeat the same request with the same key to receive the stored transfer result.
+
+## Verify transfer invariants
+
+With Java 25, Maven 3.9+, and Docker available:
+
+```bash
+mvn --batch-mode test
+```
+
+`TransferInvariantTests` starts PostgreSQL 18.7, applies the Flyway migrations, and calls the HTTP API. A passing run shows correct balances, one debit/credit pair per posted transfer, no overdraw, and stable replay:
+
+- a posted transfer moves both balances and writes one debit and one credit that sum to zero
+- the same key and body returns the original transfer and does not post again
+- the same key with a different body returns `409 IDEMPOTENCY_KEY_REUSED` and leaves the original transfer in place
+- insufficient funds returns `422 INSUFFICIENT_FUNDS`, does not change balances, and does not consume the key; spending the exact balance is allowed
+- a request currency or account currency mismatch returns `422 TRANSFER_NOT_ALLOWED` and does not post
+- competing debits stop at the available balance, and concurrent same-key requests post once
+
+These checks passed locally in two consecutive `mvn test` runs. Outbox delivery and reconciliation remain later acceptance checks.
 
 ## Architecture
 
@@ -98,10 +118,10 @@ See [the operations runbook](docs/operations-runbook.md) for outbox recovery, me
 1. Project definition and invariants — **complete**
 2. Domain model and API contract — **complete**
 3. Service and database scaffold — **complete**
-4. Atomic transfers, idempotency, and concurrency safety — **implemented; runtime verification pending**
+4. Atomic transfers, idempotency, and concurrency safety — **verified by `mvn test`**
 5. Outbox publication, retry, and idempotent consumer — **implemented; runtime verification pending**
 6. Reconciliation, operational metrics, and recovery guidance — **implemented; runtime verification pending**
-7. Documentation and portfolio release — **month-two release candidate; startup verified; feature checks and license selection remain**
+7. Documentation and portfolio release — **month-two release candidate; startup and transfer invariants verified; outbox, reconciliation, and license selection remain**
 
 ## License
 
