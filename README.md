@@ -2,7 +2,7 @@
 
 A portfolio project for exploring reliable backend design in a payment-ledger domain. It demonstrates transaction correctness, concurrency control, idempotency, durable event staging, and operational design.
 
-> **Status:** Month-two implementation is in place: transfer posting, a retrying transactional outbox publisher, an idempotent event projection, reconciliation, and Prometheus metrics. Local startup is verified: `docker compose up --build` builds on Java 25, Flyway applies V1 and V2, and `GET /actuator/health/readiness` returns HTTP 200 with `{"status":"UP"}`. Transfer posting, same-key replay, key/body mismatch, insufficient funds, currency mismatch, and competing transfers are verified by `mvn test` on PostgreSQL 18.7. Outbox delivery and reconciliation behavior checks remain for later weeks of the January 2027 showcase roadmap.
+> **Status:** Month-two implementation is in place: transfer posting, a retrying transactional outbox publisher, an idempotent event projection, reconciliation, and Prometheus metrics. Local startup is verified: `docker compose up --build` builds on Java 25, Flyway applies V1 and V2, and `GET /actuator/health/readiness` returns HTTP 200 with `{"status":"UP"}`. Transfer posting, same-key replay, key/body mismatch, insufficient funds, currency mismatch, and competing transfers are verified by `mvn test` on PostgreSQL 18.7. Outbox delivery, consumer deduplication, retry delay, lease expiry and recovery, and dead-letter handling are verified by the same suite. Reconciliation behavior checks remain for later weeks of the January 2027 showcase roadmap.
 >
 > **Educational demo only.** This project does not connect to banks, payment networks, or real funds. Do not use it to process real transactions or store real payment data.
 
@@ -24,6 +24,7 @@ The service uses Java 25, Spring Boot 4.2, PostgreSQL, JDBC, and Flyway migratio
 - A versioned `TransferPosted` outbox event committed with each transfer.
 - Scheduled outbox polling with row-level leases, `SKIP LOCKED` batching, exponential retry delay, and a dead-letter state after the configured retry limit.
 - Idempotent `TransferPosted` projection written in the same transaction as outbox acknowledgement.
+- Automated checks for outbox delivery, duplicate consumption, retry delay, lease recovery, and dead-letter replay (`mvn test`).
 - `GET /v1/operations/reconciliation` compares account balance projections with the opening balance plus ledger postings and checks transfer posting invariants.
 - Prometheus metrics at `/actuator/prometheus`, including Spring HTTP and JVM metrics, outbox delivery counters, and reconciliation results.
 - Actuator health and readiness endpoints; readiness includes the database check.
@@ -80,7 +81,7 @@ curl -i http://localhost:8080/v1/transfers \
 
 Repeat the same request with the same key to receive the stored transfer result.
 
-## Verify transfer invariants
+## Verify transfer invariants and outbox delivery
 
 With Java 25, Maven 3.9+, and Docker available:
 
@@ -97,7 +98,15 @@ mvn --batch-mode test
 - a request currency or account currency mismatch returns `422 TRANSFER_NOT_ALLOWED` and does not post
 - competing debits stop at the available balance, and concurrent same-key requests post once
 
-These checks passed locally in two consecutive `mvn test` runs. Outbox delivery and reconciliation remain later acceptance checks.
+`OutboxDeliveryTests` uses the same disposable PostgreSQL 18.7 setup. A passing run shows:
+
+- a posted transfer produces one `transfer_posted_projection` row, sets `published_at`, and clears `lease_until` and `last_error`
+- re-consuming the same `TransferPosted` `event_id` leaves exactly one projection row
+- a malformed or unsupported event increments `attempt_count`, records `last_error`, and is not reclaimed before the exponential `next_attempt_at`
+- an active lease is skipped, and an expired lease is reclaimed and delivered
+- after eight failed attempts the row is dead-lettered and skipped; the runbook recovery SQL publishes a corrected payload, and a still-invalid payload is dead-lettered again on the next failure
+
+These checks passed locally in two consecutive `mvn test` runs. Reconciliation remains a later acceptance check.
 
 ## Architecture
 
@@ -119,9 +128,9 @@ See [the operations runbook](docs/operations-runbook.md) for outbox recovery, me
 2. Domain model and API contract — **complete**
 3. Service and database scaffold — **complete**
 4. Atomic transfers, idempotency, and concurrency safety — **verified by `mvn test`**
-5. Outbox publication, retry, and idempotent consumer — **implemented; runtime verification pending**
+5. Outbox publication, retry, and idempotent consumer — **verified by `mvn test`**
 6. Reconciliation, operational metrics, and recovery guidance — **implemented; runtime verification pending**
-7. Documentation and portfolio release — **month-two release candidate; startup and transfer invariants verified; outbox, reconciliation, and license selection remain**
+7. Documentation and portfolio release — **month-two release candidate; startup, transfer invariants, and outbox delivery verified; reconciliation and license selection remain**
 
 ## License
 

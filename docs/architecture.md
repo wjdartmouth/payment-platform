@@ -1,6 +1,6 @@
 # Architecture and initial design decisions
 
-This document records the system boundary and current design for the portfolio payment platform. The API, PostgreSQL schema, transfer transaction, outbox publisher, local consumer projection, and reconciliation endpoint are implemented in source. Transfer posting and idempotency are checked by `TransferInvariantTests`; outbox delivery and reconciliation checks remain outstanding.
+This document records the system boundary and current design for the portfolio payment platform. The API, PostgreSQL schema, transfer transaction, outbox publisher, local consumer projection, and reconciliation endpoint are implemented in source. Transfer posting and idempotency are checked by `TransferInvariantTests`. Outbox delivery, duplicate consumption, retry delay, lease recovery, and dead-letter replay are checked by `OutboxDeliveryTests`. Reconciliation checks remain outstanding.
 
 ## System boundary
 
@@ -57,7 +57,7 @@ The API uses a 1–128 printable ASCII key scoped to the source account; success
 
 The transfer event is written to the outbox inside the same transaction as the transfer. The publisher can retry delivery after a crash, so delivery is at least once. Consumers use a stable event identifier to make processing idempotent.
 
-The implementation uses a database-backed publisher and a local consumer. Failed deliveries use exponential backoff capped at one hour. Events that exceed the configured attempt limit are marked dead-lettered for operator inspection. A broker such as Kafka remains an optional extension after failure and duplicate-delivery behavior is demonstrated.
+The implementation uses a database-backed publisher and a local consumer. Failed deliveries use exponential backoff capped at one hour. Events that exceed the configured attempt limit are marked dead-lettered for operator inspection. `OutboxDeliveryTests` covers successful delivery, duplicate `event_id` consumption, retry delay, lease expiry, and dead-letter recovery on disposable PostgreSQL 18.7. A broker such as Kafka remains an optional extension.
 
 ## Initial failure cases to demonstrate
 

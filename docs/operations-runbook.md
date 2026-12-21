@@ -10,7 +10,9 @@ Start the API and PostgreSQL with `docker compose up --build`. On a clean databa
 
 The worker polls every second by default and claims at most 25 due events per batch. `OUTBOX_POLL_INTERVAL_MS`, `OUTBOX_BATCH_SIZE`, and `OUTBOX_MAX_ATTEMPTS` can tune those values for local experiments. Claims use database leases and `SKIP LOCKED`, so multiple API instances do not intentionally claim the same live lease. A process crash leaves the row eligible again after the 30-second lease expires.
 
-Failed delivery is retried with exponential delay capped at one hour. After eight attempts by default, an event is marked dead-lettered and is excluded from automatic delivery. Inspect rows locally with:
+A successful `TransferPosted` delivery writes one `transfer_posted_projection` row, sets `published_at`, clears `lease_until` and `last_error`, and increments `payment.outbox.published`. Re-delivering the same `event_id` keeps that single projection row.
+
+Failed delivery increments `attempt_count`, clears `lease_until`, records `last_error`, increments `payment.outbox.failed`, and schedules `next_attempt_at` to `min(3600, 2^attempt_count)` seconds in the future. After the first failure that delay is 2 seconds; after the second it is 4 seconds, then 8, 16, 32, 64, and 128 seconds. The publisher waits until `next_attempt_at` before reclaiming the row. After eight attempts by default, `dead_lettered_at` is set, `payment.outbox.dead_lettered` increments, and later polls skip the row. Inspect rows locally with:
 
 ```sql
 SELECT id, aggregate_id, event_type, attempt_count, next_attempt_at,
@@ -20,7 +22,9 @@ WHERE published_at IS NULL
 ORDER BY created_at, id;
 ```
 
-The `TransferPosted` consumer writes a projection in the same transaction that acknowledges the outbox message. To retry a dead-lettered event after correcting the local issue, clear its dead-letter marker and error, set `next_attempt_at` to the current time, and preserve its event ID and payload:
+The `TransferPosted` consumer writes a projection in the same transaction that acknowledges the outbox message. An unpublished row with a future `lease_until` is skipped. After that lease expires, the next poll reclaims the row, increments `attempt_count`, and can deliver it.
+
+To retry a dead-lettered event after correcting the local issue, clear its dead-letter marker and error, set `next_attempt_at` to the current time, and preserve its event ID, payload, and `attempt_count`:
 
 ```sql
 UPDATE outbox_events
@@ -30,6 +34,8 @@ SET dead_lettered_at = NULL,
     lease_until = NULL
 WHERE id = '<event-uuid>' AND published_at IS NULL;
 ```
+
+That statement preserves `attempt_count`. On disposable PostgreSQL 18.7, a corrected `TransferPosted` payload then published on the next poll: `attempt_count` became 9, `published_at` was set, and one projection row was written. If the payload was still invalid, the next claim incremented `attempt_count` to 9 and immediately dead-lettered the row again, because 9 is already at or above the default retry limit of 8. Later polls skipped it. Correct the event before running the recovery SQL.
 
 This manual SQL procedure is for disposable local data. A hosted system needs an authenticated administrative workflow, access control, audit history, and operator review before replay.
 
@@ -50,10 +56,9 @@ For a disposable environment, remove the stack with `docker compose down -v`; th
 ## Release checklist
 
 - Install Java 25, Maven 3.9+, and Docker Compose v2.
-- Run `mvn test` with Docker available. The suite applies Flyway on disposable PostgreSQL 18.7 and checks transfer posting, same-key replay, key/body mismatch, insufficient funds, currency mismatch, and competing transfers. It does not exercise outbox failure handling or an imbalanced reconciliation.
+- Run `mvn test` with Docker available. The suite applies Flyway on disposable PostgreSQL 18.7 and checks transfer posting, same-key replay, key/body mismatch, insufficient funds, currency mismatch, competing transfers, outbox delivery, consumer deduplication, retry delay, lease expiry and recovery, and dead-letter recovery. An imbalanced reconciliation check remains for a later week.
 - Start a clean database and confirm Flyway applies V1 and V2.
 - Build and start the API, then confirm readiness, one successful transfer, same-key replay, and a balanced reconciliation response.
 - Confirm a posted transfer eventually has one row in `transfer_posted_projection` and a non-null `published_at` in `outbox_events`.
-- In a disposable database, exercise a malformed or unsupported event and inspect retry scheduling and dead-letter behavior before treating those paths as verified.
 - Choose and add a license before describing the repository as an open-source release.
 - Keep local-only credentials, real secrets, and real payment data out of the repository.
