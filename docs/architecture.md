@@ -1,6 +1,6 @@
 # Architecture and initial design decisions
 
-This document records the system boundary and current design for the portfolio payment platform. The API, PostgreSQL schema, transfer transaction, outbox publisher, local consumer projection, and reconciliation endpoint are implemented in source. Transfer posting and idempotency are checked by `TransferInvariantTests`. Outbox delivery, duplicate consumption, retry delay, lease recovery, and dead-letter replay are checked by `OutboxDeliveryTests`. Reconciliation checks remain outstanding.
+This document records the system boundary and current design for the portfolio payment platform. The API, PostgreSQL schema, transfer transaction, outbox publisher, local consumer projection, and reconciliation endpoint are implemented in source. Transfer posting and idempotency are checked by `TransferInvariantTests`. Outbox delivery, duplicate consumption, retry delay, lease recovery, and dead-letter replay are checked by `OutboxDeliveryTests`. Reconciliation, Prometheus scraping, and V2 migration of a representative pre-existing V1 database are checked by `ReconciliationAndMetricsTests` and `V2MigrationTests`.
 
 ## System boundary
 
