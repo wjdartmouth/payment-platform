@@ -2,7 +2,7 @@
 
 A portfolio project for exploring reliable backend design in a payment-ledger domain. It demonstrates transaction correctness, concurrency control, idempotency, durable event staging, and operational design.
 
-> **Status:** Month-two implementation is in place: transfer posting, a retrying transactional outbox publisher, an idempotent event projection, reconciliation, and Prometheus metrics. Local startup is verified: `docker compose up --build` builds on Java 25, Flyway applies V1 and V2, and `GET /actuator/health/readiness` returns HTTP 200 with `{"status":"UP"}`. Transfer posting, same-key replay, key/body mismatch, insufficient funds, currency mismatch, and competing transfers are verified by `mvn test` on PostgreSQL 18.7. Outbox delivery, consumer deduplication, retry delay, lease expiry and recovery, and dead-letter handling are verified by the same suite. Reconciliation behavior checks remain for later weeks of the January 2027 showcase roadmap.
+> **Status:** Month-two implementation is in place: transfer posting, a retrying transactional outbox publisher, an idempotent event projection, reconciliation, and Prometheus metrics. Local startup is verified: `docker compose up --build` builds on Java 25, Flyway applies V1 and V2, and `GET /actuator/health/readiness` returns HTTP 200 with `{"status":"UP"}`. Transfer posting, same-key replay, key/body mismatch, insufficient funds, currency mismatch, and competing transfers are verified by `mvn test` on PostgreSQL 18.7. Outbox delivery, consumer deduplication, retry delay, lease expiry and recovery, and dead-letter handling are verified by the same suite. Reconciliation on clean and transferred data, detection of a deliberately introduced discrepancy, Prometheus scraping, and V2 migration of a representative pre-existing V1 database are also verified by that suite.
 >
 > **Educational demo only.** This project does not connect to banks, payment networks, or real funds. Do not use it to process real transactions or store real payment data.
 
@@ -26,7 +26,9 @@ The service uses Java 25, Spring Boot 4.2, PostgreSQL, JDBC, and Flyway migratio
 - Idempotent `TransferPosted` projection written in the same transaction as outbox acknowledgement.
 - Automated checks for outbox delivery, duplicate consumption, retry delay, lease recovery, and dead-letter replay (`mvn test`).
 - `GET /v1/operations/reconciliation` compares account balance projections with the opening balance plus ledger postings and checks transfer posting invariants.
-- Prometheus metrics at `/actuator/prometheus`, including Spring HTTP and JVM metrics, outbox delivery counters, and reconciliation results.
+- Automated checks that reconciliation is balanced on clean seeded data and after valid transfers, and that it reports an account-balance mismatch or a missing ledger posting (`mvn test`).
+- Prometheus metrics at `/actuator/prometheus`, including Spring HTTP and JVM metrics, outbox delivery counters, and reconciliation results tagged `balanced` or `imbalanced`.
+- Automated checks that `/actuator/prometheus` is scrapeable and that Flyway V2 upgrades a representative pre-existing V1 database (`mvn test`).
 - Actuator health and readiness endpoints; readiness includes the database check.
 
 ## Core invariants
@@ -81,7 +83,7 @@ curl -i http://localhost:8080/v1/transfers \
 
 Repeat the same request with the same key to receive the stored transfer result.
 
-## Verify transfer invariants and outbox delivery
+## Verify transfer invariants, outbox delivery, and reconciliation
 
 With Java 25, Maven 3.9+, and Docker available:
 
@@ -106,7 +108,17 @@ mvn --batch-mode test
 - an active lease is skipped, and an expired lease is reclaimed and delivered
 - after eight failed attempts the row is dead-lettered and skipped; the runbook recovery SQL publishes a corrected payload, and a still-invalid payload is dead-lettered again on the next failure
 
-These checks passed locally in two consecutive `mvn test` runs. Reconciliation remains a later acceptance check.
+`ReconciliationAndMetricsTests` uses the same disposable PostgreSQL 18.7 setup. A passing run shows:
+
+- clean seeded data returns HTTP 200 with `balanced=true`, `accountBalanceMismatches=0`, `transferInvariantViolations=0`, and `transferCount=0`
+- two valid transfers leave reconciliation balanced and report `transferCount=2`
+- a direct `accounts.balance_minor` edit returns `balanced=false` and `accountBalanceMismatches > 0`
+- removing one ledger posting returns `balanced=false` and `transferInvariantViolations > 0`
+- `GET /actuator/prometheus` returns HTTP 200 in Prometheus text format and exposes `payment_reconciliation_checks_total` with `result="balanced"` and `result="imbalanced"`, plus Spring HTTP, JVM, datasource, and outbox metrics
+
+`V2MigrationTests` applies only Flyway V1 to a fresh PostgreSQL 18.7 database, inserts representative seeded and custom accounts, posted transfers, matching ledger rows, and pre-existing `outbox_events` rows, then lets startup apply V2. A passing run shows V2 applied cleanly, `opening_balance_minor` backfilled from the posted balances, the V2 outbox columns and `transfer_posted_projection` table present, the pre-existing outbox rows delivered, and a balanced reconciliation result.
+
+These checks passed locally in two consecutive `mvn test` runs.
 
 ## Architecture
 
@@ -129,8 +141,8 @@ See [the operations runbook](docs/operations-runbook.md) for outbox recovery, me
 3. Service and database scaffold — **complete**
 4. Atomic transfers, idempotency, and concurrency safety — **verified by `mvn test`**
 5. Outbox publication, retry, and idempotent consumer — **verified by `mvn test`**
-6. Reconciliation, operational metrics, and recovery guidance — **implemented; runtime verification pending**
-7. Documentation and portfolio release — **month-two release candidate; startup, transfer invariants, and outbox delivery verified; reconciliation and license selection remain**
+6. Reconciliation, operational metrics, and recovery guidance — **verified by `mvn test`**
+7. Documentation and portfolio release — **month-two release candidate; startup, transfer invariants, outbox delivery, reconciliation, Prometheus scraping, and V2 migration verified; license selection remains**
 
 ## License
 
